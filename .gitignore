@@ -2,3 +2,4 @@
 /*.php
 .htaccess
 composer.lock
+/.phpunit.cache/

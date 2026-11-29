@@ -19,6 +19,12 @@ class Request
     /** @param array $form_content_type datos pasados por formulario(POST) */
     private array $form_content_type = ['application/x-www-form-urlencoded', 'multipart/form-data'];
 
+    /** @var array Proxies de confianza (IP o CIDR) para las cabeceras X-Forwarded-* */
+    private static array $trustedProxies = [];
+
+    /** @var array Hosts permitidos (exactos o *.dominio); vacío = sin restricción */
+    private static array $allowedHosts = [];
+
     /** @param mixed $content Contenido de la solicitud HTTP */
     private mixed $content = null;
 
@@ -121,15 +127,139 @@ class Request
     }
 
     /**
-     * Obtiene Ip del cliente
+     * Establece los proxies de confianza (IP o CIDR) autorizados para
+     * aportar las cabeceras X-Forwarded-For / X-Real-IP / X-Forwarded-Proto.
+     */
+    public static function setTrustedProxies(array $proxies): void
+    {
+        self::$trustedProxies = array_values(array_filter($proxies, 'is_string'));
+    }
+
+    public static function getTrustedProxies(): array
+    {
+        return self::$trustedProxies;
+    }
+
+    /**
+     * Establece los hosts permitidos (nombres exactos o comodines *.dominio).
+     * Un array vacío desactiva la restricción, pero la sintaxis del host siempre se valida.
+     */
+    public static function setAllowedHosts(array $hosts): void
+    {
+        self::$allowedHosts = array_values(array_filter($hosts, 'is_string'));
+    }
+
+    public static function getAllowedHosts(): array
+    {
+        return self::$allowedHosts;
+    }
+
+    /**
+     * Obtiene la IP del cliente.
+     *
+     * Las cabeceras reenviadas solo se tienen en cuenta cuando REMOTE_ADDR
+     * es un proxy de confianza; en caso contrario se devuelve REMOTE_ADDR.
      */
     public static function getClientIp(): string
     {
-        return self::server('HTTP_CLIENT_IP')
-            ?? self::server('HTTP_X_FORWARDED_FOR')
-            ?? self::server('HTTP_X_REAL_IP')
-            ?? self::server('REMOTE_ADDR')
-            ?? '0.0.0.0';
+        $remote = self::server('REMOTE_ADDR');
+        $remote = is_string($remote) ? self::filterIp($remote) : null;
+
+        if ($remote === null) {
+            return '0.0.0.0';
+        }
+
+        if (!self::isIpTrusted($remote)) {
+            return $remote;
+        }
+
+        $forwarded = self::server('HTTP_X_FORWARDED_FOR');
+        if (is_string($forwarded) && $forwarded !== '') {
+            // Se recorre de derecha a izquierda: el último proxy es el más cercano
+            foreach (array_reverse(array_map('trim', explode(',', $forwarded))) as $ip) {
+                if (self::isIpTrusted($ip)) {
+                    continue;
+                }
+                $valid = self::filterIp($ip);
+                if ($valid !== null) {
+                    return $valid;
+                }
+            }
+        }
+
+        foreach (['HTTP_X_REAL_IP', 'HTTP_CLIENT_IP'] as $key) {
+            $value = self::server($key);
+            if (is_string($value)) {
+                $valid = self::filterIp($value);
+                if ($valid !== null) {
+                    return $valid;
+                }
+            }
+        }
+
+        return $remote;
+    }
+
+    /** Valida y normaliza una dirección IP; devuelve null si no es válida. */
+    private static function filterIp(string $ip): ?string
+    {
+        $ip = trim($ip);
+        $valid = filter_var($ip, FILTER_VALIDATE_IP);
+        return $valid === false ? null : $valid;
+    }
+
+    /** Comprueba si una IP pertenece a la lista de proxies de confianza (IP o CIDR). */
+    private static function isIpTrusted(string $ip): bool
+    {
+        $packed = @inet_pton(trim($ip));
+        if ($packed === false) {
+            return false;
+        }
+
+        foreach (self::$trustedProxies as $proxy) {
+            if (!str_contains($proxy, '/')) {
+                if (self::filterIp($proxy) === trim($ip)) {
+                    return true;
+                }
+                continue;
+            }
+
+            [$subnet, $bits] = explode('/', $proxy, 2);
+            $subnetPacked = @inet_pton(trim($subnet));
+            $bits = (int) $bits;
+            $maxBits = strlen($packed) * 8;
+
+            if ($subnetPacked === false || strlen($subnetPacked) !== strlen($packed)) {
+                continue;
+            }
+            if ($bits < 0 || $bits > $maxBits) {
+                continue;
+            }
+
+            $bytes = intdiv($bits, 8);
+            if (substr($packed, 0, $bytes) !== substr($subnetPacked, 0, $bytes)) {
+                continue;
+            }
+
+            $remaining = $bits % 8;
+            if ($remaining > 0) {
+                $mask = (0xFF << (8 - $remaining)) & 0xFF;
+                if ((ord($packed[$bytes]) & $mask) !== (ord($subnetPacked[$bytes]) & $mask)) {
+                    continue;
+                }
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
+    /** Indica si REMOTE_ADDR es un proxy de confianza (para X-Forwarded-Proto). */
+    private static function isRemoteTrusted(): bool
+    {
+        $remote = self::server('REMOTE_ADDR');
+        return is_string($remote) && self::isIpTrusted($remote);
     }
 
     /**
@@ -313,15 +443,69 @@ class Request
         if (!empty($server['HTTPS']) && filter_var($server['HTTPS'], FILTER_VALIDATE_BOOLEAN)) {
             return 'https';
         }
+
+        // Solo se confía en X-Forwarded-Proto si la petición viene de un proxy conocido
+        $proto = $server['HTTP_X_FORWARDED_PROTO'] ?? '';
+        if (is_string($proto) && self::isRemoteTrusted()) {
+            $value = strtolower(trim(explode(',', $proto)[0]));
+            if ($value === 'http' || $value === 'https') {
+                return $value;
+            }
+        }
+
         return 'http';
     }
 
     private static function fetchHost(array $server): string
     {
-        if (!empty($server['HTTP_HOST'])) {
-            return preg_replace('/:\d+$/', '', $server['HTTP_HOST']);
+        $host = $server['HTTP_HOST'] ?? $server['SERVER_NAME'] ?? 'localhost';
+        $host = preg_replace('/:\d+$/', '', (string) $host) ?? '';
+        $host = trim($host, '.');
+
+        if (!self::isValidHost($host) || !self::isHostAllowed($host)) {
+            $host = (string) ($server['SERVER_NAME'] ?? 'localhost');
+            if (!self::isValidHost($host) || !self::isHostAllowed($host)) {
+                $host = 'localhost';
+            }
         }
-        return $server['SERVER_NAME'] ?? 'localhost';
+
+        return $host;
+    }
+
+    /** Valida la sintaxis del host (dominio o IP) y descarta caracteres de control. */
+    private static function isValidHost(string $host): bool
+    {
+        if ($host === '' || preg_match('/[\x00-\x20\x7F]/', $host)) {
+            return false;
+        }
+        if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
+            return true;
+        }
+        return filter_var($host, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) !== false;
+    }
+
+    /** Comprueba el host contra la lista opcional de hosts permitidos. */
+    private static function isHostAllowed(string $host): bool
+    {
+        if (self::$allowedHosts === []) {
+            return true;
+        }
+
+        $host = strtolower($host);
+        foreach (self::$allowedHosts as $allowed) {
+            $allowed = strtolower($allowed);
+            if ($allowed === $host) {
+                return true;
+            }
+            if (str_starts_with($allowed, '*.')) {
+                $suffix = substr($allowed, 1);
+                if (str_ends_with($host, $suffix) && $host !== ltrim($suffix, '.')) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     private static function fetchPort(array $server): ?int

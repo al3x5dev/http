@@ -207,7 +207,7 @@ class Response
 
         $defaultHeaders = [
             'Content-Type' => $mimeType,
-            'Content-Disposition' => $display ? 'inline' : 'attachment'
+            'Content-Disposition' => ($display ? 'inline' : 'attachment')
                 . "; filename=\"$filename\"",
         ];
 

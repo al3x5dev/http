@@ -26,6 +26,12 @@ class Client
     /** @var resource|null File handle para sink (descarga a archivo) */
     private $sinkHandle = null;
 
+    /** @var string Bloque de cabeceras crudas de la respuesta HTTP */
+    private string $headerBlock = '';
+
+    /** @var array Cabeceras de la respuesta HTTP ya parseadas */
+    private array $responseHeaders = [];
+
     /** @var array Métodos HTTP soportados */
     private const METHODS = [
         'GET',
@@ -52,6 +58,13 @@ class Client
         }
 
         $this->baseUri = $config['base_uri'] ?? '';
+        if ($this->baseUri !== '') {
+            $scheme = strtolower(parse_url($this->baseUri, PHP_URL_SCHEME) ?? '');
+            if ($scheme !== '' && !in_array($scheme, self::ALLOWED_SCHEMES, true)) {
+                throw new \InvalidArgumentException("Scheme '$scheme' not allowed");
+            }
+        }
+
         $this->curl = \curl_init();
     }
 
@@ -103,6 +116,10 @@ class Client
         // Establece las opciones
         $this->setOptions(array_merge($this->config, $options));
 
+        // Reinicia la captura de cabeceras de la respuesta (curl_reset no afecta a properties)
+        $this->headerBlock = '';
+        $this->responseHeaders = [];
+
         // Ejecuta cURL y retorna la respuesta
         $result = \curl_exec($this->curl);
         return $this->handleResponse($result);
@@ -127,6 +144,10 @@ class Client
 
         // Obtiene el código de estado HTTP
         $statusCode = \curl_getinfo($this->curl, CURLINFO_HTTP_CODE);
+        $statusCode = is_int($statusCode) && $statusCode > 0 ? $statusCode : 500;
+
+        // Códigos fuera del enum se representan como [código, frase] para evitar TypeError
+        $status = Status::tryFrom($statusCode) ?? [$statusCode, 'Unknown Status'];
 
         // Obtiene versión del protocolo
         $version = match (\curl_getinfo($this->curl, CURLINFO_HTTP_VERSION)) {
@@ -136,13 +157,50 @@ class Client
             default => null,
         };
 
+        // Parsea las cabeceras devueltas por el servidor
+        $this->responseHeaders = $this->parseResponseHeaders($this->headerBlock);
+
         // Devuelve un nuevo objeto Response
         return new Response(
             $result,
-            Status::tryFrom($statusCode ?? 500),
-            $this->request->getHeaders(),
+            $status,
+            $this->responseHeaders,
             $version
         );
+    }
+
+    /**
+     * Convierte el bloque de cabeceras crudas de la respuesta en un array
+     * compatible con el trait Headers.
+     *
+     * @param string $block Cabeceras crudas (una por línea)
+     * @return array
+     */
+    private function parseResponseHeaders(string $block): array
+    {
+        $headers = [];
+
+        foreach (preg_split('/\r?\n/', $block) as $line) {
+            if ($line === '' || !str_contains($line, ':')) {
+                continue;
+            }
+
+            [$name, $value] = explode(':', $line, 2);
+
+            // Misma normalización que Headers::sanitizeHeader()
+            $name = str_replace(' ', '-', ucwords(str_replace(['-', '_'], ' ', strtolower(trim($name)))));
+            $value = trim($value);
+
+            // Cabeceras repetidas (p. ej. Set-Cookie) se agrupan en un array
+            if (array_key_exists($name, $headers)) {
+                $headers[$name] = (array) $headers[$name];
+                $headers[$name][] = $value;
+            } else {
+                $headers[$name] = $value;
+            }
+        }
+
+        return $headers;
     }
 
     /**
@@ -247,8 +305,37 @@ class Client
             \CURLOPT_AUTOREFERER    => $options['auto_referer'] ?? true, // Establece Referer en redirecciones
             \CURLOPT_CUSTOMREQUEST  => $this->request->getMethod(), // Método HTTP a usar
             \CURLOPT_FOLLOWLOCATION => $options['allow_redirects'] ?? true, // Permite seguir redirecciones
-            \CURLOPT_VERBOSE        => $options['debug'] ?? false // Activa la salida detallada para depuración
+            \CURLOPT_VERBOSE        => $options['debug'] ?? false, // Activa la salida detallada para depuración
+
+            // Captura las cabeceras devueltas por el servidor
+            \CURLOPT_HEADERFUNCTION => function (\CurlHandle $ch, string $line): int {
+                $length = strlen($line);
+
+                // Cada respuesta (incluidos los saltos de redirección) empieza con HTTP/
+                if (str_starts_with($line, 'HTTP/')) {
+                    $this->headerBlock = '';
+                    return $length;
+                }
+
+                // HTTP/2 puede incluir pseudo-cabeceras (:status, :method, ...)
+                if (str_starts_with($line, ':')) {
+                    return $length;
+                }
+
+                $this->headerBlock .= $line;
+                return $length;
+            },
         ];
+
+        // Restringe protocolos y redirecciones a http/https para evitar SSRF
+        if (defined('CURLOPT_PROTOCOLS_STR')) {
+            $curlOptions[\CURLOPT_PROTOCOLS_STR] = 'http,https';
+            $curlOptions[\CURLOPT_REDIR_PROTOCOLS_STR] = 'http,https';
+        } else {
+            $protocols = \CURLPROTO_HTTP | \CURLPROTO_HTTPS;
+            $curlOptions[\CURLOPT_PROTOCOLS] = $protocols;
+            $curlOptions[\CURLOPT_REDIR_PROTOCOLS] = $protocols;
+        }
 
         // Maneja el cuerpo de la petición (pasa $curlOptions por referencia)
         $this->handleBodyOptions($options, $curlOptions);

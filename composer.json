@@ -8,12 +8,18 @@
         "ralouphie/getallheaders": "^3.0"
     },
     "require-dev": {
-        "symfony/var-dumper": "*"
+        "symfony/var-dumper": "*",
+        "phpunit/phpunit": "^13.4"
     },
     "license": "MIT",
     "autoload": {
         "psr-4": {
             "Mk4U\\Http\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Mk4U\\Http\\Tests\\": "tests/"
         }
     },
     "authors": [

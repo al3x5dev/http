@@ -28,6 +28,16 @@ For more details, please refer to the documentation:
 - [Mk4U\Http\UploadedFile.php](https://github.com/al3x5dev/http/blob/main/docs/uploadedfile.md)
 - [Mk4U\Http\Uri.php](https://github.com/al3x5dev/http/blob/main/docs/uri.md)
 
+## Tests
+Install the development dependencies and run the suite:
+
+```bash
+composer install
+vendor/bin/phpunit
+```
+
+The suite includes unit tests and HTTP integration tests that start a local PHP server automatically.
+
 ## Contribute
 Your contributions are welcome! If you encounter any problems or have any improvements to suggest, please open an issue or send a pull request.
 

@@ -13,7 +13,7 @@ By default this method initializes the session by setting the following options:
 - "cookie_secure": true
 - "use_strict_mode": true 
 
-But you can change these values to suit your use case; [read more 👀](https://www.php.net/manual/es/session.configuration.php)
+But you can change these values to suit your use case; [read more 👀](https://www.php.net/manual/es/session.configuration.php). Option names and types are validated: an unknown name or a value of the wrong type throws a `RuntimeException`.
 
 Returns true if the session is successfully started
 
@@ -77,13 +77,15 @@ Session::id();
 // "8r050i4f7mdcc3sikc2mill7ck"
 ```
 
-## Method `Session::renewId()`.
-This method generates a new session ID.
+## Method `Session::renewId(bool $deleteOldSession = true)`.
+This method generates a new session ID and rotates the CSRF token, so tokens issued before the renewal are no longer valid. By default the old session data is deleted; pass `false` to keep it.
 
 ```php
 Session::renewId();
 Session::id();
 // "g0d22ie4agrc7fheackc2hsdbc"
+
+Session::renewId(false); // keep the old session data
 ```
 
 ## Method `Session::destroy()`.

@@ -79,12 +79,19 @@ class Stream
      */
     public function __toString(): string
     {
-        if ($this->stream !== null) {
-            $this->seek(0);
-            return $this->getContents();
+        if ($this->stream === null) {
+            return '';
         }
 
-        return '';
+        try {
+            if ($this->isSeekable()) {
+                $this->rewind();
+            }
+            return $this->getContents();
+        } catch (\RuntimeException) {
+            // __toString() no debe lanzar excepciones (streams no legibles o no seekables)
+            return '';
+        }
     }
 
     /**

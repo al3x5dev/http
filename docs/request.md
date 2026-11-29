@@ -26,6 +26,8 @@ require __DIR__ . '/vendor/autoload.php';
 $request = Mk4U\Http\Request::create();
 ```
 
+The scheme is taken from `HTTPS`, or from `X-Forwarded-Proto` (only when the request comes from a trusted proxy, and only `http`/`https` are accepted). The host is validated and, if configured, checked against `Request::setAllowedHosts()`.
+
 ### Returns information for object debugging.
 The magic method `__debugInfo` returns an array with information about the HTTP request, including the method, URI, protocol version, headers and content.
 ```php
@@ -55,8 +57,23 @@ Request::server('REQUEST_METHOD');        // 'GET'
 Request::server('REQUEST_METHOD', 'HEAD');    // 'HEAD'
 ```
 
+### Methods `Request::setTrustedProxies(array $proxies)` / `Request::getTrustedProxies()`.
+Configure the proxies allowed to provide `X-Forwarded-For`, `X-Real-IP` and `X-Forwarded-Proto`. Entries may be plain IPs or CIDR ranges. By default the list is empty, so forwarded headers are ignored (this prevents IP spoofing).
+
+```php
+Request::setTrustedProxies(['198.51.100.0/24', '203.0.113.10']);
+```
+
+### Methods `Request::setAllowedHosts(array $hosts)` / `Request::getAllowedHosts()`.
+Restrict the hosts accepted from the `Host` header. Entries may be exact names or wildcards such as `*.example.com`. When empty, any syntactically valid host is accepted; invalid or disallowed hosts fall back to `SERVER_NAME` (or `localhost`).
+
+```php
+Request::setAllowedHosts(['example.com', '*.example.com']);
+```
+
 ### Method `Request::getClientIp()`.
-Returns the client IP address following the priority: `HTTP_CLIENT_IP`, `HTTP_X_FORWARDED_FOR`, `HTTP_X_REAL_IP`, `REMOTE_ADDR`. Returns `'0.0.0.0'` if none are available.
+Returns the client IP address. `REMOTE_ADDR` is always validated. Forwarded headers are only consulted when `REMOTE_ADDR` is a trusted proxy; `X-Forwarded-For` is walked from right to left, skipping trusted hops. Returns `'0.0.0.0'` when no valid IP is available.
+
 ```php
 Request::getClientIp(); // "203.0.113.5" or "127.0.0.1"
 ```
