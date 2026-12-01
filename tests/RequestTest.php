@@ -101,4 +101,11 @@ final class RequestTest extends TestCase
 
         $this->assertSame('http', Request::create()->getUri()->getScheme());
     }
+
+    public function testTargetIncludesQueryString(): void
+    {
+        $request = new Request('GET', 'https://example.com/ruta?a=1&b=2');
+
+        $this->assertSame('/ruta?a=1&b=2', $request->getTarget());
+    }
 }

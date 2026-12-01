@@ -4,6 +4,7 @@ namespace Mk4U\Http;
 
 use Mk4U\Http\Exceptions\ClientException;
 use Mk4U\Http\Exceptions\ConnectException;
+use Mk4U\Http\Exceptions\RequestException;
 use Mk4U\Http\Exceptions\TimeoutException;
 
 /**
@@ -122,16 +123,17 @@ class Client
 
         // Ejecuta cURL y retorna la respuesta
         $result = \curl_exec($this->curl);
-        return $this->handleResponse($result);
+        return $this->handleResponse($result, array_merge($this->config, $options));
     }
 
     /**
      * Maneja la respuesta o error
-     * 
+     *
      * @param string|bool $result Resultado de curl_exec
+     * @param array $options Opciones combinadas de config y request
      * @return Response
      */
-    private function handleResponse(string|bool $result): Response
+    private function handleResponse(string|bool $result, array $options = []): Response
     {
         if ($result === false) {
             $errno = \curl_errno($this->curl);
@@ -158,15 +160,29 @@ class Client
         };
 
         // Parsea las cabeceras devueltas por el servidor
-        $this->responseHeaders = $this->parseResponseHeaders($this->headerBlock);
+        $headers = $this->parseResponseHeaders($this->headerBlock);
 
-        // Devuelve un nuevo objeto Response
-        return new Response(
+        $response = new Response(
             $result,
             $status,
-            $this->responseHeaders,
+            $headers,
             $version
         );
+
+        if (($options['http_errors'] ?? false) && $response->getStatusCode() >= 400) {
+            $uri = (string) $this->request->getUri();
+            $method = $this->request->getMethod();
+
+            throw new RequestException(
+                "HTTP {$response->getStatusCode()} {$response->getReasonPhrase()} for $method $uri",
+                null,
+                $uri,
+                $method,
+                $response
+            );
+        }
+
+        return $response;
     }
 
     /**
@@ -417,8 +433,9 @@ class Client
     private function handleQuery(array $query): void
     {
         if (!empty($query)) {
-            // Agrega las query
-            $uri = $this->request->getUri()->withQuery(http_build_query($query));
+            // Fusiona con la query ya presente en la URI (los valores nuevos prevalecen)
+            $current = $this->request->getUri()->getQueryToArray();
+            $uri = $this->request->getUri()->withQuery(http_build_query(array_merge($current, $query)));
             \curl_setopt($this->curl, CURLOPT_URL, $uri);
         } else {
             // Sin query

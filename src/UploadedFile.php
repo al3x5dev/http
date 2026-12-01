@@ -121,14 +121,14 @@ class UploadedFile
         // Obtener solo el nombre base (eliminar directorios)
         $filename = basename($filename);
 
-        // Eliminar caracteres de control
-        $filename = preg_replace('/[\x00-\x1F\x7F]/', '', $filename);
+        // Eliminar caracteres de control (respetando UTF-8)
+        $filename = preg_replace('/[\x00-\x1F\x7F]/u', '', $filename) ?? '';
 
         // Eliminar secuencias de path traversal (por si basename no funcionó bien)
         $filename = str_replace(['..', '/', '\\'], '', $filename);
 
-        // Validar que sea un nombre válido ASCII
-        if (!preg_match('/^[a-zA-Z0-9._-]+$/', $filename)) {
+        // Permitir letras y números Unicode, además de '.', '_' y '-'
+        if (!preg_match('/^[\p{L}\p{N}._-]+$/u', $filename)) {
             return 'uploaded_file';
         }
 
@@ -195,14 +195,22 @@ class UploadedFile
             $source = $this->getStream();
             $target = new Stream($targetFile, 'w');
 
-            // Copiar stream origen a destino eficientemente
+            // Copiar stream origen a destino eficientemente, verificando cada escritura
             while (!$source->eof()) {
                 $data = $source->read(8192);
-                if ($data !== '') {
-                    $target->write($data);
+                if ($data === '') {
+                    continue;
+                }
+
+                if ($target->write($data) !== strlen($data)) {
+                    $target->close();
+                    throw new \RuntimeException(
+                        sprintf('Uploaded file could not be written to %s', $targetFile)
+                    );
                 }
             }
 
+            $target->close();
             $this->moved = true;
         }
 

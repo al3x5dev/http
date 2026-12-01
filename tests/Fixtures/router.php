@@ -37,4 +37,9 @@ if ($path === '/redirect-file') {
     return;
 }
 
+if ($path === '/query-echo') {
+    echo $_SERVER['QUERY_STRING'] ?? '';
+    return;
+}
+
 echo 'ok';

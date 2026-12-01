@@ -37,4 +37,21 @@ final class ResponseTest extends TestCase
         $this->assertStringStartsWith('attachment;', $response->getHeaderLine('Content-Disposition'));
         $this->assertStringContainsString('reporte.pdf', $response->getHeaderLine('Content-Disposition'));
     }
+
+    public function testRenderAndToStringDoNotEmitHeaders(): void
+    {
+        $response = Response::plain('hola');
+
+        $this->assertSame('hola', $response->render());
+        $this->assertSame('hola', (string) $response);
+    }
+
+    public function testSetStatusAcceptsCodesOutsideTheEnum(): void
+    {
+        $response = Response::plain('hola');
+        $response->setStatus(418);
+
+        $this->assertSame(418, $response->getStatusCode());
+        $this->assertSame('Unknown Status', $response->getReasonPhrase());
+    }
 }

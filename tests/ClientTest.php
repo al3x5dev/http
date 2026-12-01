@@ -4,6 +4,7 @@ namespace Mk4U\Http\Tests;
 
 use Mk4U\Http\Client;
 use Mk4U\Http\Exceptions\ClientException;
+use Mk4U\Http\Exceptions\RequestException;
 use Mk4U\Http\Tests\Support\HttpServer;
 use PHPUnit\Framework\TestCase;
 
@@ -93,5 +94,31 @@ final class ClientTest extends TestCase
 
         $this->expectException(ClientException::class);
         $client->get('/redirect-file');
+    }
+
+    public function testHttpErrorsThrowsRequestExceptionWithResponse(): void
+    {
+        $client = new Client(['base_uri' => self::$baseUri]);
+
+        try {
+            $client->get('/418', ['http_errors' => true]);
+            $this->fail('Se esperaba RequestException');
+        } catch (RequestException $exception) {
+            $this->assertTrue($exception->hasResponse());
+            $this->assertSame(418, $exception->getResponse()->getStatusCode());
+            $this->assertSame('GET', $exception->getMethod());
+        }
+    }
+
+    public function testQueryOptionMergesWithUriQuery(): void
+    {
+        $client = new Client(['base_uri' => self::$baseUri]);
+
+        $response = $client->get('/query-echo?a=1&keep=old', [
+            'query' => ['b' => 2, 'keep' => 'new'],
+        ]);
+
+        parse_str($response->getBody(), $query);
+        $this->assertSame(['a' => '1', 'keep' => 'new', 'b' => '2'], $query);
     }
 }

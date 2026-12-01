@@ -11,43 +11,8 @@ namespace Mk4U\Http;
  */
 class Stream
 {
-    // Array de modos leíbles
-    private const readableModes = [
-        'r',    // Lectura
-        'rb',   // Lectura en modo binario
-        'rt',   // Lectura en modo texto
-        'r+',   // Lectura y escritura
-        'rb+',  // Lectura y escritura en modo binario
-        'rt+',  // Lectura y escritura en modo texto
-        'a+',   // Escritura (agregar) y lectura
-        'ab+',  // Escritura (agregar) y lectura en modo binario
-        'w+',   // Escritura y lectura
-        'wb+',  // Escritura y lectura en modo binario
-        'x+',   // Creación y escritura (fallará si el archivo ya existe)
-        'xb+',  // Creación y escritura en modo binario (fallará si el archivo ya existe)
-        'c+',   // Escritura (truncar) y lectura
-        'cb+',  // Escritura (truncar) y lectura en modo binario
-        'w+b',  // Escritura y lectura binario (php://memory)
-    ];
-
-    // Array de modos escribibles
-    private const writableModes = [
-        'w',    // Escritura (truncar)
-        'wb',   // Escritura en modo binario (truncar)
-        'wt',   // Escritura en modo texto (truncar)
-        'a',    // Escritura (agregar)
-        'ab',   // Escritura (agregar) en modo binario
-        'at',   // Escritura (agregar) en modo texto
-        'c',    // Escritura (truncar)
-        'x',    // Creación y escritura (fallará si el archivo ya existe)
-        'r+',   // Lectura y escritura
-        'rb+',  // Lectura y escritura en modo binario
-        'rw',   // Lectura y escritura (no es un modo estándar en PHP, pero se incluye aquí para referencia)
-        'c+',   // Escritura (truncar)
-        'w+',   // Escritura y lectura
-        'w+b',  // Escritura y lectura binario (php://memory)
-        'a+',   // Escritura y lectura
-    ];
+    // Modos base de apertura reconocidos por PHP
+    private const BASE_MODES = ['r', 'w', 'a', 'x', 'c'];
 
 
     public function __construct(private mixed $stream, string $mode = 'r')
@@ -220,7 +185,29 @@ class Stream
      */
     public function isWritable(): bool
     {
-        return in_array($this->getMetadata('mode'), self::writableModes);
+        $mode = $this->getMetadata('mode');
+        return is_string($mode) && $this->modeFlags($mode)['writable'];
+    }
+
+    /**
+     * Deriva la legibilidad/escritura del modo de apertura, normalizando
+     * los marcadores 'b', 't' y '+' en cualquier orden (r+b, ab+, etc.).
+     */
+    private function modeFlags(string $mode): array
+    {
+        $normalized = strtolower(str_replace(['b', 't'], '', $mode));
+        $base = $normalized[0] ?? '';
+
+        if (!in_array($base, self::BASE_MODES, true)) {
+            return ['readable' => false, 'writable' => false];
+        }
+
+        $plus = str_contains($normalized, '+');
+
+        return [
+            'readable' => $base === 'r' || $plus,
+            'writable' => $base !== 'r' || $plus,
+        ];
     }
 
     /**
@@ -250,7 +237,8 @@ class Stream
      */
     public function isReadable(): bool
     {
-        return in_array($this->getMetadata('mode'), self::readableModes);
+        $mode = $this->getMetadata('mode');
+        return is_string($mode) && $this->modeFlags($mode)['readable'];
     }
 
     /**

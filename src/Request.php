@@ -270,7 +270,12 @@ class Request
     public function getTarget(): string
     {
         $target = $this->uri->getPath();
-        return ($target !== '') ? $target : '/';
+        if ($target === '') {
+            $target = '/';
+        }
+
+        $query = $this->uri->getQuery();
+        return $query !== '' ? "$target?$query" : $target;
     }
 
     /**
