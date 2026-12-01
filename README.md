@@ -13,6 +13,10 @@ The installation of this library can be done with Composer:
 composer require mk4u/http
 ```
 
+## Requirements
+- PHP 8.5 or newer with the `curl` and `uri` extensions.
+- `ralouphie/getallheaders` is installed as a polyfill for environments where `getallheaders()` is not available.
+
 ## Usage
 This library provides a variety of functions to simplify the management of the input and output of your application or API. It also provides the essential tools to work efficiently with HTTP protocols.
 

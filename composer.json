@@ -5,6 +5,7 @@
     "require": {
         "php": ">=8.5",
         "ext-curl": "*",
+        "ext-uri": "*",
         "ralouphie/getallheaders": "^3.0"
     },
     "require-dev": {
