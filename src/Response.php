@@ -56,7 +56,7 @@ class Response
 
     public function __toString(): string
     {
-        return $this->send();
+        return $this->render();
     }
 
     /**
@@ -91,7 +91,9 @@ class Response
         }
 
         $this->code = $code;
-        $this->phrase = empty($reasonPhrase) ? Status::phrase($code) : $reasonPhrase;
+        $this->phrase = empty($reasonPhrase)
+            ? (Status::tryFrom($code)?->message() ?? 'Unknown Status')
+            : $reasonPhrase;
 
         return $this;
     }
@@ -122,9 +124,9 @@ class Response
     }
 
     /**
-     * Envia el mensaje HTTP
+     * Envia el mensaje HTTP (emite las cabeceras y devuelve el cuerpo)
      */
-    private function send(): string
+    public function send(): string
     {
         header($this->getProtocolVersion() . ' ' . $this->getStatusCode() . ' ' . $this->getReasonPhrase());
 
@@ -138,6 +140,14 @@ class Response
             }
         }
 
+        return $this->render();
+    }
+
+    /**
+     * Devuelve el cuerpo serializado sin emitir cabeceras
+     */
+    public function render(): string
+    {
         return (string) $this->getBody();
     }
 
@@ -207,7 +217,7 @@ class Response
 
         $defaultHeaders = [
             'Content-Type' => $mimeType,
-            'Content-Disposition' => $display ? 'inline' : 'attachment'
+            'Content-Disposition' => ($display ? 'inline' : 'attachment')
                 . "; filename=\"$filename\"",
         ];
 

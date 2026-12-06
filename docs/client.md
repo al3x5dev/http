@@ -32,9 +32,12 @@ $client = new Mk4U\Http\Client($options);
 - **user_agent**: User agent to send in the request.
 - **encoding**: Encoding to use for the response.
 - **auto_referer**: Indicates if the Referer should be set automatically in redirections.
-- **verbose**: Enable verbose mode. It will print information about the connection, requests, and responses to the standard output (stdout).Imprimirá información sobre la conexión, las solicitudes y las respuestas en la salida estándar (stdout).
+- **debug**: Enable verbose mode. It will print information about the connection, requests, and responses to the standard output (stdout).
+- **http_errors**: When `true`, throws a `RequestException` (carrying the `Response`) for 4xx/5xx responses. Default `false`.
 - **verify**: Indicates if the SSL certificate should be verified.
 - **cert**: Path to the SSL certificate file or directory.
+
+Only `http` and `https` schemes are accepted, both for the request URI and for `base_uri`. Redirects to other schemes (for example `file://` or `ftp://`) are blocked.
 
 ### Sending Requests
 The `Client` class allows you to send HTTP requests using different methods. You can use the `GET`, `POST`, `PUT`, `DELETE`, `HEAD`, `OPTIONS`, and `PATCH` methods.
@@ -49,8 +52,14 @@ The response from the request is returned as a [Response](https://github.com/al3
 ```php
 $content = $response->getBody(); // Response content
 $statusCode = $response->getStatusCode(); // HTTP status code
-$headers = $response->getHeaders(); // Response headers
+$headers = $response->getHeaders(); // Response headers (sent by the server)
+
+$etag = $response->getHeaderLine('ETag');
+$retryAfter = $response->getHeaderLine('Retry-After');
 ```
+
+Repeated headers such as `Set-Cookie` are returned as an array by `getHeader()`.
+If the server responds with a code not included in the `Status` enum (for example `418`), the response is still returned with that code and the reason phrase `Unknown Status`.
 
 ### Specific Methods
 The `Client` class allows you to call specific methods for each type of HTTP request. For example:
@@ -70,6 +79,8 @@ $options = [
 
 $response = $client->post('https://api.example.com/resource', $options);
 ```
+
+The `query` option is merged with the query string already present in the URI; new values take precedence over existing ones.
 
 ### Error Handling
 If an error occurs during the request, an exception will be thrown. You can handle this using a try-catch block.

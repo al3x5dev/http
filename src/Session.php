@@ -38,9 +38,6 @@ class Session
         "use_trans_sid" => "boolean",
     ];
 
-    /** @var array Opciones de configuración de sesión usadas en start() */
-    private static array $startOptions = [];
-
     private const CSRF_TOKEN_NAME = '_mk4u_csrf_token';
 
     use Flash;
@@ -67,12 +64,8 @@ class Session
             if (!empty($options)) {
                 $options = self::validate($options);
                 $result = session_start(array_merge($defaultOptions, $options));
-                // Guardar opciones para uso futuro
-                self::$startOptions = $options;
             } else {
                 $result = session_start($defaultOptions);
-                // Guardar opciones por defecto para uso futuro
-                self::$startOptions = $defaultOptions;
             }
 
             self::initFlash();
@@ -220,18 +213,20 @@ class Session
      * y asegurar que los datos se escriban correctamente.
      * Usa las mismas opciones que session_start() al reiniciar.
      *
-     * @param bool $deleteOldSession Eliminar datos de la sesión antigua
+     * @param bool $deleteOldSession Eliminar datos de la sesión antigua (por defecto true)
      */
-    public static function renewId(bool $deleteOldSession = false): void
+    public static function renewId(bool $deleteOldSession = true): void
     {
         self::requireSession();
-        
-        // Cerrar sesión antes de regenerar para prevenir race conditions
-        session_write_close();
-        session_regenerate_id($deleteOldSession);
-        
-        // Reiniciar sesión con las mismas opciones originales
-        session_start(self::$startOptions);
+
+        // session_regenerate_id() necesita una sesión activa: cerrarla antes
+        // hace que falle y el ID nunca cambie
+        if (!session_regenerate_id($deleteOldSession)) {
+            throw new \RuntimeException('Failed to regenerate session ID');
+        }
+
+        // Rotar el token CSRF para invalidar tokens emitidos antes del cambio de ID
+        unset($_SESSION[self::CSRF_TOKEN_NAME]);
     }
 
     /**
@@ -291,20 +286,19 @@ class Session
 
             $expectedType = self::CFG[$key];
 
-            switch ($expectedType) {
-                case 'boolean':
-                    if (is_bool($value)) break;
-                case 'integer':
-                    if (is_int($value)) break;
-                case 'string':
-                    if (is_string($value)) break;
-                default:
-                    throw new \RuntimeException(sprintf(
-                        "Expected %s for '%s', got %s",
-                        $expectedType,
-                        $key,
-                        gettype($value)
-                    ));
+            $valid = match ($expectedType) {
+                'boolean' => is_bool($value),
+                'integer' => is_int($value),
+                'string'  => is_string($value),
+            };
+
+            if (!$valid) {
+                throw new \RuntimeException(sprintf(
+                    "Expected %s for '%s', got %s",
+                    $expectedType,
+                    $key,
+                    gettype($value)
+                ));
             }
 
             if ($key === 'name') {

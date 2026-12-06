@@ -20,6 +20,14 @@ echo $response::plain('Hello World!');
 // Both implementations return "Hello World!"" and the default status code is 200.
 ```
 
+`__toString()` (used by `echo`) and `render()` only serialize the body; they do not emit headers. Use `send()` when you also need the status line and headers to be sent:
+
+```php
+echo $response;       // body only
+$response->render();  // body only, explicit
+$response->send();    // emits status line and headers, returns the body
+```
+
 Can also create responses for different types of content and [status codes](https://github.com/al3x5dev/http/blob/main/docs/status.md).
 ```php
 $response = new Response();
@@ -59,6 +67,8 @@ This method sets the status code and optionally, the HTTP response reason phrase
 **Parameters:**
 - `$code` (int): The 3-digit status code to be set.
 - `$reasonPhrase` (string): The reason phrase to associate with the status code. If not provided, a default value can be used.
+
+Codes outside the `Status` enum are accepted and get the reason phrase `Unknown Status` when no phrase is supplied.
 
 ```php
 $response->setStatus(200, 'OK');
