@@ -33,6 +33,7 @@ $client = new Mk4U\Http\Client($options);
 - **encoding**: Encoding to use for the response.
 - **auto_referer**: Indicates if the Referer should be set automatically in redirections.
 - **debug**: Enable verbose mode. It will print information about the connection, requests, and responses to the standard output (stdout).
+- **http_errors**: When `true`, throws a `RequestException` (carrying the `Response`) for 4xx/5xx responses. Default `false`.
 - **verify**: Indicates if the SSL certificate should be verified.
 - **cert**: Path to the SSL certificate file or directory.
 
@@ -78,6 +79,8 @@ $options = [
 
 $response = $client->post('https://api.example.com/resource', $options);
 ```
+
+The `query` option is merged with the query string already present in the URI; new values take precedence over existing ones.
 
 ### Error Handling
 If an error occurs during the request, an exception will be thrown. You can handle this using a try-catch block.

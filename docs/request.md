@@ -79,10 +79,10 @@ Request::getClientIp(); // "203.0.113.5" or "127.0.0.1"
 ```
 
 ### Method `Request::getTarget()`.
-Returns the path of the current URI, or '/' if no path is set.
+Returns the path of the current URI (or '/' if no path is set), including its query string when present.
 ```php
 $request->getTarget();
-// return "/" or "/website/"
+// return "/" or "/website/" or "/website/?name=param"
 ```
 
 ### Method `Request::setMethod(string $method)`.

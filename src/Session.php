@@ -38,9 +38,6 @@ class Session
         "use_trans_sid" => "boolean",
     ];
 
-    /** @var array Opciones de configuración de sesión usadas en start() */
-    private static array $startOptions = [];
-
     private const CSRF_TOKEN_NAME = '_mk4u_csrf_token';
 
     use Flash;
@@ -67,12 +64,8 @@ class Session
             if (!empty($options)) {
                 $options = self::validate($options);
                 $result = session_start(array_merge($defaultOptions, $options));
-                // Guardar opciones para uso futuro
-                self::$startOptions = $options;
             } else {
                 $result = session_start($defaultOptions);
-                // Guardar opciones por defecto para uso futuro
-                self::$startOptions = $defaultOptions;
             }
 
             self::initFlash();

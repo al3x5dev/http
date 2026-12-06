@@ -30,9 +30,6 @@ class Client
     /** @var string Bloque de cabeceras crudas de la respuesta HTTP */
     private string $headerBlock = '';
 
-    /** @var array Cabeceras de la respuesta HTTP ya parseadas */
-    private array $responseHeaders = [];
-
     /** @var array Métodos HTTP soportados */
     private const METHODS = [
         'GET',
@@ -119,7 +116,6 @@ class Client
 
         // Reinicia la captura de cabeceras de la respuesta (curl_reset no afecta a properties)
         $this->headerBlock = '';
-        $this->responseHeaders = [];
 
         // Ejecuta cURL y retorna la respuesta
         $result = \curl_exec($this->curl);
@@ -492,15 +488,21 @@ class Client
     /**
      * Maneja sink (descargar a archivo)
      * 
-     * Almacena el file handle para cerrarlo en el destructor.
-     * 
+     * Almacena el file handle para cerrarlo en el destructor. Si ya había
+     * uno abierto de una petición anterior, se cierra antes de abrir el nuevo.
+     *
      * @param string|null $sink Ruta del archivo
      */
     private function handleSink(?string $sink): void
     {
         if ($sink !== null) {
+            if (is_resource($this->sinkHandle)) {
+                fclose($this->sinkHandle);
+            }
+
             $fp = fopen($sink, 'w');
             if ($fp === false) {
+                $this->sinkHandle = null;
                 throw new \InvalidArgumentException("Cannot open sink file: $sink");
             }
             $this->sinkHandle = $fp;
